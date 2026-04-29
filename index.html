@@ -1,0 +1,1262 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+<title>Reflex · Reaction Timer</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Outfit:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg: #0F172A;
+    --surface: #1E293B;
+    --surface-2: #273449;
+    --border: #334155;
+    --text: #F1F5F9;
+    --text-dim: #94A3B8;
+    --ready: #10B981;
+    --waiting: #F59E0B;
+    --result: #3B82F6;
+    --error: #EF4444;
+    --shadow: 0 20px 60px -20px rgba(0, 0, 0, 0.5);
+  }
+
+  * {
+    margin: 0;
+    padding: 0;
+    box-sizing: border-box;
+  }
+
+  html, body {
+    height: 100%;
+    overflow: hidden;
+  }
+
+  body {
+    font-family: 'Inter', system-ui, -apple-system, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    user-select: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  /* Subtle grid background */
+  body::before {
+    content: '';
+    position: fixed;
+    inset: 0;
+    background-image:
+      linear-gradient(rgba(148, 163, 184, 0.04) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(148, 163, 184, 0.04) 1px, transparent 1px);
+    background-size: 48px 48px;
+    pointer-events: none;
+    z-index: 0;
+    mask-image: radial-gradient(ellipse at center, black 30%, transparent 80%);
+    -webkit-mask-image: radial-gradient(ellipse at center, black 30%, transparent 80%);
+  }
+
+  .app {
+    position: relative;
+    z-index: 1;
+    width: 100%;
+    height: 100vh;
+    display: grid;
+    grid-template-columns: 1fr 360px;
+    gap: 24px;
+    padding: 24px;
+  }
+
+  /* Three.js stage */
+  .stage {
+    position: relative;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 20px;
+    overflow: hidden;
+    cursor: pointer;
+    transition: border-color 0.3s ease;
+  }
+
+  .stage.is-clickable:hover {
+    border-color: var(--text-dim);
+  }
+
+  #canvas {
+    display: block;
+    width: 100%;
+    height: 100%;
+  }
+
+  /* Stage overlay UI */
+  .stage-overlay {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    pointer-events: none;
+    padding: 32px;
+    text-align: center;
+  }
+
+  .state-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 14px;
+    border-radius: 999px;
+    background: rgba(15, 23, 42, 0.7);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    border: 1px solid var(--border);
+    font-size: 12px;
+    font-weight: 500;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--text-dim);
+    margin-bottom: 24px;
+    transition: all 0.3s ease;
+  }
+
+  .state-badge .dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--text-dim);
+    transition: background 0.3s ease;
+  }
+
+  .state-badge.is-idle .dot { background: var(--text-dim); }
+  .state-badge.is-waiting .dot { background: var(--waiting); box-shadow: 0 0 12px var(--waiting); animation: pulse 1.2s ease-in-out infinite; }
+  .state-badge.is-ready .dot { background: var(--ready); box-shadow: 0 0 12px var(--ready); }
+  .state-badge.is-result .dot { background: var(--result); box-shadow: 0 0 12px var(--result); }
+  .state-badge.is-error .dot { background: var(--error); box-shadow: 0 0 12px var(--error); }
+
+  @keyframes pulse {
+    0%, 100% { opacity: 1; transform: scale(1); }
+    50% { opacity: 0.5; transform: scale(0.85); }
+  }
+
+  .stage-title {
+    font-family: 'Outfit', sans-serif;
+    font-size: clamp(32px, 6vw, 64px);
+    font-weight: 700;
+    letter-spacing: -0.03em;
+    line-height: 1.05;
+    color: var(--text);
+    margin-bottom: 12px;
+    transition: color 0.3s ease;
+  }
+
+  .stage-title.is-waiting { color: var(--waiting); }
+  .stage-title.is-ready { color: var(--ready); }
+  .stage-title.is-result { color: var(--result); }
+  .stage-title.is-error { color: var(--error); }
+
+  .stage-subtitle {
+    font-size: 15px;
+    color: var(--text-dim);
+    max-width: 480px;
+    line-height: 1.5;
+    margin-bottom: 28px;
+  }
+
+  .stage-time {
+    font-family: 'Outfit', sans-serif;
+    font-size: clamp(48px, 10vw, 96px);
+    font-weight: 800;
+    letter-spacing: -0.04em;
+    line-height: 1;
+    font-variant-numeric: tabular-nums;
+    margin-bottom: 8px;
+  }
+
+  .stage-time .unit {
+    font-size: 0.4em;
+    font-weight: 500;
+    color: var(--text-dim);
+    margin-left: 8px;
+    letter-spacing: 0;
+  }
+
+  .stage-cta {
+    pointer-events: auto;
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    padding: 14px 28px;
+    background: var(--text);
+    color: var(--bg);
+    border: none;
+    border-radius: 12px;
+    font-family: 'Inter', sans-serif;
+    font-size: 15px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all 0.2s ease;
+    margin-top: 8px;
+  }
+
+  .stage-cta:hover {
+    transform: translateY(-1px);
+    box-shadow: 0 10px 30px -10px rgba(241, 245, 249, 0.3);
+  }
+
+  .stage-cta:active {
+    transform: translateY(0);
+  }
+
+  .stage-cta.is-secondary {
+    background: var(--surface-2);
+    color: var(--text);
+    border: 1px solid var(--border);
+  }
+
+  .stage-cta.is-secondary:hover {
+    background: var(--border);
+  }
+
+  .stage-hint {
+    position: absolute;
+    bottom: 20px;
+    left: 50%;
+    transform: translateX(-50%);
+    font-size: 12px;
+    color: var(--text-dim);
+    letter-spacing: 0.05em;
+    opacity: 0.7;
+  }
+
+  .stage-hint kbd {
+    display: inline-block;
+    padding: 2px 8px;
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    font-family: 'Inter', sans-serif;
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--text);
+    margin: 0 2px;
+  }
+
+  /* Side panel */
+  .panel {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    overflow-y: auto;
+  }
+
+  .panel-section {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    padding: 20px;
+  }
+
+  .panel-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 16px;
+  }
+
+  .panel-title {
+    font-family: 'Outfit', sans-serif;
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--text-dim);
+  }
+
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+
+  .brand-mark {
+    width: 28px;
+    height: 28px;
+    border-radius: 8px;
+    background: linear-gradient(135deg, var(--ready), var(--result));
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-family: 'Outfit', sans-serif;
+    font-weight: 800;
+    font-size: 14px;
+    color: var(--bg);
+  }
+
+  .brand-name {
+    font-family: 'Outfit', sans-serif;
+    font-size: 16px;
+    font-weight: 700;
+    letter-spacing: -0.01em;
+  }
+
+  .brand-tag {
+    font-size: 11px;
+    color: var(--text-dim);
+    letter-spacing: 0.05em;
+  }
+
+  /* Stats grid */
+  .stats {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 12px;
+  }
+
+  .stat {
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 14px;
+    transition: border-color 0.2s ease;
+  }
+
+  .stat:hover {
+    border-color: var(--text-dim);
+  }
+
+  .stat-label {
+    font-size: 11px;
+    color: var(--text-dim);
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    margin-bottom: 6px;
+    font-weight: 500;
+  }
+
+  .stat-value {
+    font-family: 'Outfit', sans-serif;
+    font-size: 22px;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    letter-spacing: -0.02em;
+  }
+
+  .stat-value .unit {
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--text-dim);
+    margin-left: 4px;
+  }
+
+  .stat.is-best .stat-value { color: var(--ready); }
+
+  /* History list */
+  .history {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    max-height: 240px;
+    overflow-y: auto;
+    padding-right: 4px;
+  }
+
+  .history::-webkit-scrollbar { width: 4px; }
+  .history::-webkit-scrollbar-track { background: transparent; }
+  .history::-webkit-scrollbar-thumb { background: var(--border); border-radius: 2px; }
+
+  .history-row {
+    display: grid;
+    grid-template-columns: 32px 1fr auto;
+    align-items: center;
+    gap: 12px;
+    padding: 10px 12px;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    font-size: 13px;
+    transition: all 0.2s ease;
+    animation: slideIn 0.3s ease;
+  }
+
+  @keyframes slideIn {
+    from { opacity: 0; transform: translateY(-4px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+
+  .history-row.is-best {
+    border-color: var(--ready);
+    background: rgba(16, 185, 129, 0.05);
+  }
+
+  .history-row.is-error {
+    border-color: var(--error);
+    background: rgba(239, 68, 68, 0.05);
+  }
+
+  .history-num {
+    font-size: 11px;
+    color: var(--text-dim);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .history-time {
+    font-family: 'Outfit', sans-serif;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .history-row.is-error .history-time { color: var(--error); }
+  .history-row.is-best .history-time { color: var(--ready); }
+
+  .history-bar {
+    height: 4px;
+    background: var(--surface-2);
+    border-radius: 2px;
+    overflow: hidden;
+    min-width: 40px;
+  }
+
+  .history-bar-fill {
+    height: 100%;
+    background: var(--result);
+    border-radius: 2px;
+    transition: width 0.4s ease;
+  }
+
+  .history-row.is-best .history-bar-fill { background: var(--ready); }
+
+  .history-empty {
+    text-align: center;
+    padding: 24px 12px;
+    color: var(--text-dim);
+    font-size: 13px;
+  }
+
+  /* Buttons row */
+  .actions {
+    display: flex;
+    gap: 8px;
+  }
+
+  .btn {
+    flex: 1;
+    padding: 10px 14px;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    color: var(--text);
+    font-family: 'Inter', sans-serif;
+    font-size: 13px;
+    font-weight: 500;
+    cursor: pointer;
+    transition: all 0.2s ease;
+  }
+
+  .btn:hover {
+    background: var(--surface-2);
+    border-color: var(--text-dim);
+  }
+
+  .btn:disabled {
+    opacity: 0.4;
+    cursor: not-allowed;
+  }
+
+  /* Instructions */
+  .how-to {
+    list-style: none;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  .how-to li {
+    display: flex;
+    gap: 10px;
+    font-size: 13px;
+    color: var(--text-dim);
+    line-height: 1.5;
+  }
+
+  .how-to-num {
+    flex-shrink: 0;
+    width: 20px;
+    height: 20px;
+    border-radius: 50%;
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--text);
+  }
+
+  /* Responsive */
+  @media (max-width: 900px) {
+    html, body { overflow-y: auto; }
+    body { height: auto; min-height: 100vh; }
+    .app {
+      grid-template-columns: 1fr;
+      height: auto;
+      min-height: 100vh;
+      padding: 16px;
+      gap: 16px;
+    }
+    .stage {
+      min-height: 60vh;
+      height: 60vh;
+    }
+    .panel {
+      overflow-y: visible;
+    }
+    .stage-hint { display: none; }
+  }
+
+  @media (max-width: 480px) {
+    .app { padding: 12px; gap: 12px; }
+    .panel-section { padding: 16px; }
+    .stats { gap: 8px; }
+    .stat { padding: 12px; }
+    .stat-value { font-size: 18px; }
+  }
+
+  /* Loading */
+  .loader {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: var(--surface);
+    z-index: 10;
+    transition: opacity 0.4s ease;
+  }
+
+  .loader.is-hidden {
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  .loader-text {
+    font-size: 13px;
+    color: var(--text-dim);
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+  }
+</style>
+</head>
+<body>
+
+<div class="app">
+  <!-- 3D Stage -->
+  <div class="stage" id="stage">
+    <canvas id="canvas"></canvas>
+
+    <div class="loader" id="loader">
+      <div class="loader-text">Initializing</div>
+    </div>
+
+    <div class="stage-overlay">
+      <div class="state-badge is-idle" id="badge">
+        <span class="dot"></span>
+        <span id="badgeText">Ready to start</span>
+      </div>
+
+      <h1 class="stage-title" id="title">Test your reflexes</h1>
+      <p class="stage-subtitle" id="subtitle">Click start, wait for the cubes to turn green, then click as fast as you can. Don't click too early!</p>
+
+      <div id="ctaWrapper">
+        <button class="stage-cta" id="primaryBtn">
+          Start Test
+          <span aria-hidden="true">→</span>
+        </button>
+      </div>
+    </div>
+
+    <div class="stage-hint">
+      Press <kbd>Space</kbd> or click anywhere on the stage to react
+    </div>
+  </div>
+
+  <!-- Side Panel -->
+  <div class="panel">
+    <div class="panel-section">
+      <div class="brand">
+        <div class="brand-mark">R</div>
+        <div>
+          <div class="brand-name">Reflex</div>
+          <div class="brand-tag">Reaction Timer · v1.0</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="panel-section">
+      <div class="panel-header">
+        <span class="panel-title">Session Stats</span>
+      </div>
+      <div class="stats">
+        <div class="stat is-best">
+          <div class="stat-label">Best</div>
+          <div class="stat-value" id="statBest">— <span class="unit">ms</span></div>
+        </div>
+        <div class="stat">
+          <div class="stat-label">Average</div>
+          <div class="stat-value" id="statAvg">— <span class="unit">ms</span></div>
+        </div>
+        <div class="stat">
+          <div class="stat-label">Attempts</div>
+          <div class="stat-value" id="statCount">0</div>
+        </div>
+        <div class="stat">
+          <div class="stat-label">Last</div>
+          <div class="stat-value" id="statLast">— <span class="unit">ms</span></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="panel-section">
+      <div class="panel-header">
+        <span class="panel-title">History</span>
+        <div class="actions" style="flex: 0;">
+          <button class="btn" id="resetBtn" style="padding: 6px 12px; font-size: 12px;">Reset</button>
+        </div>
+      </div>
+      <div class="history" id="history">
+        <div class="history-empty">No attempts yet. Start your first test above.</div>
+      </div>
+    </div>
+
+    <div class="panel-section">
+      <div class="panel-header">
+        <span class="panel-title">How To Play</span>
+      </div>
+      <ol class="how-to">
+        <li><span class="how-to-num">1</span><span>Click <strong style="color:var(--text)">Start Test</strong> to begin.</span></li>
+        <li><span class="how-to-num">2</span><span>Wait while the cubes pulse <strong style="color:var(--waiting)">amber</strong> — timing is randomized.</span></li>
+        <li><span class="how-to-num">3</span><span>The instant they turn <strong style="color:var(--ready)">green</strong>, click anywhere or hit Space.</span></li>
+        <li><span class="how-to-num">4</span><span>Click before they turn green and it counts as a false start.</span></li>
+      </ol>
+    </div>
+  </div>
+</div>
+
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.module.js"
+  }
+}
+</script>
+
+<script type="module">
+import * as THREE from 'three';
+
+/* ============================================================
+   REACTION TIMER GAME
+   States: idle → waiting → ready → result | error
+   ============================================================ */
+
+const STATE = {
+  IDLE: 'idle',
+  WAITING: 'waiting',
+  READY: 'ready',
+  RESULT: 'result',
+  ERROR: 'error'
+};
+
+const COLORS = {
+  idle:    new THREE.Color(0x3B82F6), // blue
+  waiting: new THREE.Color(0xF59E0B), // amber
+  ready:   new THREE.Color(0x10B981), // green
+  result:  new THREE.Color(0x3B82F6), // blue
+  error:   new THREE.Color(0xEF4444)  // red
+};
+
+/* ---------- Game state ---------- */
+const game = {
+  state: STATE.IDLE,
+  stimulusTimeout: null,
+  stimulusShownAt: 0,    // performance.now() when ready triggered
+  attempts: [],          // array of { time, isError, isBest }
+  bestTime: Infinity,
+  currentColor: COLORS.idle.clone(),
+  targetColor: COLORS.idle.clone(),
+  pulseIntensity: 0
+};
+
+/* ---------- DOM ---------- */
+const $ = (id) => document.getElementById(id);
+const stageEl = $('stage');
+const badgeEl = $('badge');
+const badgeTextEl = $('badgeText');
+const titleEl = $('title');
+const subtitleEl = $('subtitle');
+const ctaWrapperEl = $('ctaWrapper');
+const primaryBtnEl = $('primaryBtn');
+const loaderEl = $('loader');
+const statBestEl = $('statBest');
+const statAvgEl = $('statAvg');
+const statCountEl = $('statCount');
+const statLastEl = $('statLast');
+const historyEl = $('history');
+const resetBtnEl = $('resetBtn');
+
+/* ============================================================
+   THREE.JS SETUP
+   ============================================================ */
+const canvas = $('canvas');
+const renderer = new THREE.WebGLRenderer({
+  canvas,
+  antialias: true,
+  alpha: true,
+  powerPreference: 'high-performance'
+});
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.shadowMap.enabled = false;
+renderer.outputEncoding = THREE.sRGBEncoding;
+
+const scene = new THREE.Scene();
+scene.fog = new THREE.Fog(0x1E293B, 8, 25);
+
+const camera = new THREE.PerspectiveCamera(50, 1, 0.1, 100);
+camera.position.set(0, 0, 7);
+
+/* ---------- Lighting ---------- */
+const ambient = new THREE.AmbientLight(0xffffff, 0.4);
+scene.add(ambient);
+
+const keyLight = new THREE.DirectionalLight(0xffffff, 0.8);
+keyLight.position.set(5, 5, 5);
+scene.add(keyLight);
+
+const rimLight = new THREE.DirectionalLight(0x3B82F6, 0.4);
+rimLight.position.set(-5, -2, -5);
+scene.add(rimLight);
+
+const accentLight = new THREE.PointLight(0x10B981, 0, 20);
+accentLight.position.set(0, 0, 3);
+scene.add(accentLight);
+
+/* ---------- Central object: orbiting cubes ---------- */
+const group = new THREE.Group();
+scene.add(group);
+
+// Main central form: an icosahedron with a wireframe overlay
+const coreGeo = new THREE.IcosahedronGeometry(1.1, 0);
+const coreMat = new THREE.MeshStandardMaterial({
+  color: 0x3B82F6,
+  roughness: 0.3,
+  metalness: 0.4,
+  flatShading: true,
+  emissive: 0x3B82F6,
+  emissiveIntensity: 0.15
+});
+const core = new THREE.Mesh(coreGeo, coreMat);
+group.add(core);
+
+const wireGeo = new THREE.IcosahedronGeometry(1.18, 1);
+const wireMat = new THREE.MeshBasicMaterial({
+  color: 0xffffff,
+  wireframe: true,
+  transparent: true,
+  opacity: 0.15
+});
+const wire = new THREE.Mesh(wireGeo, wireMat);
+group.add(wire);
+
+// Orbiting satellite cubes
+const satellites = [];
+const satelliteCount = 6;
+const cubeGeo = new THREE.BoxGeometry(0.28, 0.28, 0.28);
+for (let i = 0; i < satelliteCount; i++) {
+  const mat = new THREE.MeshStandardMaterial({
+    color: 0x3B82F6,
+    roughness: 0.2,
+    metalness: 0.6,
+    emissive: 0x3B82F6,
+    emissiveIntensity: 0.2
+  });
+  const cube = new THREE.Mesh(cubeGeo, mat);
+  const angle = (i / satelliteCount) * Math.PI * 2;
+  const radius = 2.4;
+  cube.userData = {
+    baseAngle: angle,
+    radius,
+    yOffset: (Math.random() - 0.5) * 0.6,
+    rotSpeed: 0.5 + Math.random() * 0.8,
+    orbitSpeed: 0.3 + Math.random() * 0.2
+  };
+  cube.position.set(
+    Math.cos(angle) * radius,
+    cube.userData.yOffset,
+    Math.sin(angle) * radius
+  );
+  group.add(cube);
+  satellites.push(cube);
+}
+
+// Background particles for depth
+const particleCount = 80;
+const particleGeo = new THREE.BufferGeometry();
+const particlePositions = new Float32Array(particleCount * 3);
+for (let i = 0; i < particleCount; i++) {
+  particlePositions[i * 3 + 0] = (Math.random() - 0.5) * 20;
+  particlePositions[i * 3 + 1] = (Math.random() - 0.5) * 12;
+  particlePositions[i * 3 + 2] = (Math.random() - 0.5) * 10 - 5;
+}
+particleGeo.setAttribute('position', new THREE.BufferAttribute(particlePositions, 3));
+const particleMat = new THREE.PointsMaterial({
+  color: 0x94A3B8,
+  size: 0.04,
+  transparent: true,
+  opacity: 0.4,
+  sizeAttenuation: true
+});
+const particles = new THREE.Points(particleGeo, particleMat);
+scene.add(particles);
+
+/* ---------- Resize handling ---------- */
+function resize() {
+  const rect = stageEl.getBoundingClientRect();
+  const width = rect.width;
+  const height = rect.height;
+  if (width === 0 || height === 0) return;
+  renderer.setSize(width, height, false);
+  camera.aspect = width / height;
+  camera.updateProjectionMatrix();
+}
+
+const resizeObserver = new ResizeObserver(resize);
+resizeObserver.observe(stageEl);
+window.addEventListener('resize', resize);
+resize();
+
+/* ============================================================
+   ANIMATION LOOP
+   ============================================================ */
+const clock = new THREE.Clock();
+let frameId = null;
+
+function applyMaterialColor(mesh, color, emissiveIntensity) {
+  mesh.material.color.copy(color);
+  mesh.material.emissive.copy(color);
+  mesh.material.emissiveIntensity = emissiveIntensity;
+}
+
+function animate() {
+  frameId = requestAnimationFrame(animate);
+  const dt = Math.min(clock.getDelta(), 0.05);
+  const t = clock.getElapsedTime();
+
+  // Smoothly interpolate current color toward target
+  game.currentColor.lerp(game.targetColor, Math.min(1, dt * 8));
+
+  // Pulse intensity decays toward 0 unless re-triggered
+  game.pulseIntensity *= Math.pow(0.001, dt); // exponential decay
+
+  // Apply colors to core
+  const baseEmissive = 0.2 + game.pulseIntensity * 0.6;
+  applyMaterialColor(core, game.currentColor, baseEmissive);
+  accentLight.color.copy(game.currentColor);
+  accentLight.intensity = 0.4 + game.pulseIntensity * 1.5;
+
+  // Different animation behavior per state
+  let coreScale = 1;
+  let groupRotSpeed = 0.15;
+
+  if (game.state === STATE.WAITING) {
+    // Tension: slow throbbing pulse
+    const pulse = (Math.sin(t * 2.5) + 1) * 0.5;
+    coreScale = 1 + pulse * 0.06;
+    groupRotSpeed = 0.25;
+    // Pulse intensity oscillates
+    game.pulseIntensity = Math.max(game.pulseIntensity, 0.3 + pulse * 0.4);
+  } else if (game.state === STATE.READY) {
+    // Sharp expansion
+    coreScale = 1.15;
+    groupRotSpeed = 0.6;
+  } else if (game.state === STATE.ERROR) {
+    // Shake
+    coreScale = 1 + Math.sin(t * 30) * 0.04;
+    groupRotSpeed = 0.05;
+  } else if (game.state === STATE.RESULT) {
+    // Gentle bobbing
+    coreScale = 1 + Math.sin(t * 2) * 0.03;
+    groupRotSpeed = 0.2;
+  } else {
+    // IDLE: calm rotation
+    coreScale = 1 + Math.sin(t * 1.2) * 0.02;
+    groupRotSpeed = 0.15;
+  }
+
+  core.scale.setScalar(coreScale);
+  wire.scale.setScalar(coreScale * 1.05);
+
+  // Rotate the whole group
+  group.rotation.y += dt * groupRotSpeed;
+  group.rotation.x = Math.sin(t * 0.3) * 0.15;
+
+  // Counter-rotate core for visual interest
+  core.rotation.x += dt * 0.4;
+  core.rotation.y -= dt * 0.3;
+  wire.rotation.x -= dt * 0.2;
+  wire.rotation.y += dt * 0.15;
+
+  // Animate satellites
+  satellites.forEach((sat, i) => {
+    const ud = sat.userData;
+    const angle = ud.baseAngle + t * ud.orbitSpeed;
+
+    // Pull satellites in/out based on state
+    let radius = ud.radius;
+    if (game.state === STATE.READY) {
+      radius = ud.radius * 1.15;
+    } else if (game.state === STATE.WAITING) {
+      radius = ud.radius * (0.95 + Math.sin(t * 3 + i) * 0.05);
+    } else if (game.state === STATE.ERROR) {
+      radius = ud.radius * 1.3;
+    }
+
+    sat.position.x = Math.cos(angle) * radius;
+    sat.position.z = Math.sin(angle) * radius;
+    sat.position.y = ud.yOffset + Math.sin(t * 1.5 + i) * 0.2;
+
+    sat.rotation.x += dt * ud.rotSpeed;
+    sat.rotation.y += dt * ud.rotSpeed * 0.8;
+
+    applyMaterialColor(sat, game.currentColor, 0.3 + game.pulseIntensity * 0.5);
+  });
+
+  // Drift particles
+  particles.rotation.y += dt * 0.02;
+
+  renderer.render(scene, camera);
+}
+
+/* ============================================================
+   GAME LOGIC
+   ============================================================ */
+function setState(newState) {
+  game.state = newState;
+  game.targetColor.copy(COLORS[newState]);
+
+  // Visual badge
+  badgeEl.className = `state-badge is-${newState}`;
+  titleEl.className = `stage-title is-${newState}`;
+
+  // State-specific UI
+  switch (newState) {
+    case STATE.IDLE:
+      badgeTextEl.textContent = 'Ready to start';
+      titleEl.textContent = 'Test your reflexes';
+      subtitleEl.textContent = 'Click start, wait for the cubes to turn green, then click as fast as you can. Don\'t click too early!';
+      titleEl.className = 'stage-title';
+      ctaWrapperEl.innerHTML = '';
+      const startBtn = document.createElement('button');
+      startBtn.className = 'stage-cta';
+      startBtn.id = 'primaryBtn';
+      startBtn.innerHTML = 'Start Test <span aria-hidden="true">→</span>';
+      startBtn.addEventListener('click', (e) => { e.stopPropagation(); startRound(); });
+      ctaWrapperEl.appendChild(startBtn);
+      stageEl.classList.remove('is-clickable');
+      break;
+
+    case STATE.WAITING:
+      badgeTextEl.textContent = 'Wait for it…';
+      titleEl.textContent = 'Steady…';
+      subtitleEl.textContent = 'Keep your finger ready. The cubes will turn green at a random moment.';
+      ctaWrapperEl.innerHTML = '';
+      stageEl.classList.add('is-clickable');
+      break;
+
+    case STATE.READY:
+      badgeTextEl.textContent = 'GO! Click now!';
+      titleEl.textContent = 'CLICK!';
+      subtitleEl.textContent = 'React as fast as you can!';
+      ctaWrapperEl.innerHTML = '';
+      stageEl.classList.add('is-clickable');
+      game.pulseIntensity = 1;
+      break;
+
+    case STATE.RESULT:
+      badgeTextEl.textContent = 'Result';
+      stageEl.classList.remove('is-clickable');
+      break;
+
+    case STATE.ERROR:
+      badgeTextEl.textContent = 'Too early!';
+      titleEl.textContent = 'False Start';
+      subtitleEl.textContent = 'You clicked before the cubes turned green. Try again — patience is part of the game.';
+      ctaWrapperEl.innerHTML = '';
+      const retryBtn = document.createElement('button');
+      retryBtn.className = 'stage-cta';
+      retryBtn.id = 'primaryBtn';
+      retryBtn.innerHTML = 'Try Again <span aria-hidden="true">→</span>';
+      retryBtn.addEventListener('click', (e) => { e.stopPropagation(); startRound(); });
+      ctaWrapperEl.appendChild(retryBtn);
+      stageEl.classList.remove('is-clickable');
+      game.pulseIntensity = 1;
+      break;
+  }
+}
+
+function startRound() {
+  // Clear any existing timeout
+  if (game.stimulusTimeout) {
+    clearTimeout(game.stimulusTimeout);
+    game.stimulusTimeout = null;
+  }
+
+  setState(STATE.WAITING);
+
+  // Random delay 1000ms - 5000ms
+  const delay = 1000 + Math.random() * 4000;
+  game.stimulusTimeout = setTimeout(() => {
+    if (game.state !== STATE.WAITING) return; // safeguard
+    game.stimulusShownAt = performance.now();
+    setState(STATE.READY);
+  }, delay);
+}
+
+function handleReact() {
+  if (game.state === STATE.WAITING) {
+    // False start
+    if (game.stimulusTimeout) {
+      clearTimeout(game.stimulusTimeout);
+      game.stimulusTimeout = null;
+    }
+    recordAttempt(null, true);
+    setState(STATE.ERROR);
+    return;
+  }
+
+  if (game.state === STATE.READY) {
+    const reactionTime = Math.round(performance.now() - game.stimulusShownAt);
+    recordAttempt(reactionTime, false);
+    showResult(reactionTime);
+    return;
+  }
+}
+
+function showResult(time) {
+  setState(STATE.RESULT);
+
+  // Build result UI
+  titleEl.innerHTML = `<span class="stage-time">${time}<span class="unit">ms</span></span>`;
+
+  let message = '';
+  if (time < 200) message = 'Lightning fast! That\'s elite-level reaction time.';
+  else if (time < 250) message = 'Excellent reflexes — well above average.';
+  else if (time < 300) message = 'Great job! You\'re right around the average for trained reactions.';
+  else if (time < 400) message = 'Solid effort. Keep practicing to get faster.';
+  else message = 'Take a deep breath and try again — you\'ve got this.';
+
+  if (time === game.bestTime && game.attempts.length > 1) {
+    message = '🏆 New personal best! ' + message;
+  }
+
+  subtitleEl.textContent = message;
+
+  ctaWrapperEl.innerHTML = '';
+  const againBtn = document.createElement('button');
+  againBtn.className = 'stage-cta';
+  againBtn.innerHTML = 'Try Again <span aria-hidden="true">→</span>';
+  againBtn.addEventListener('click', (e) => { e.stopPropagation(); startRound(); });
+  ctaWrapperEl.appendChild(againBtn);
+}
+
+function recordAttempt(time, isError) {
+  let isBest = false;
+  if (!isError && time < game.bestTime) {
+    game.bestTime = time;
+    isBest = true;
+    // Mark previous bests as no longer best
+    game.attempts.forEach(a => a.isBest = false);
+  }
+  game.attempts.push({ time, isError, isBest });
+  updateStats();
+  renderHistory();
+}
+
+function updateStats() {
+  const validAttempts = game.attempts.filter(a => !a.isError);
+  const count = game.attempts.length;
+  statCountEl.textContent = count;
+
+  if (validAttempts.length === 0) {
+    statBestEl.innerHTML = '— <span class="unit">ms</span>';
+    statAvgEl.innerHTML = '— <span class="unit">ms</span>';
+    statLastEl.innerHTML = '— <span class="unit">ms</span>';
+    return;
+  }
+
+  const best = Math.min(...validAttempts.map(a => a.time));
+  const avg = Math.round(validAttempts.reduce((s, a) => s + a.time, 0) / validAttempts.length);
+  const last = game.attempts[game.attempts.length - 1];
+
+  statBestEl.innerHTML = `${best} <span class="unit">ms</span>`;
+  statAvgEl.innerHTML = `${avg} <span class="unit">ms</span>`;
+
+  if (last.isError) {
+    statLastEl.innerHTML = `<span style="color:var(--error);font-size:14px;">False start</span>`;
+  } else {
+    statLastEl.innerHTML = `${last.time} <span class="unit">ms</span>`;
+  }
+}
+
+function renderHistory() {
+  if (game.attempts.length === 0) {
+    historyEl.innerHTML = '<div class="history-empty">No attempts yet. Start your first test above.</div>';
+    return;
+  }
+
+  // Show most recent first, max 50
+  const recent = game.attempts.slice(-50).reverse();
+  const validTimes = game.attempts.filter(a => !a.isError).map(a => a.time);
+  const maxTime = validTimes.length ? Math.max(...validTimes, 500) : 500;
+
+  historyEl.innerHTML = recent.map((a, idx) => {
+    const num = game.attempts.length - idx;
+    if (a.isError) {
+      return `
+        <div class="history-row is-error">
+          <span class="history-num">#${num}</span>
+          <div class="history-bar"><div class="history-bar-fill" style="width:100%;background:var(--error);"></div></div>
+          <span class="history-time">FALSE</span>
+        </div>
+      `;
+    }
+    const widthPct = Math.min(100, (a.time / maxTime) * 100);
+    return `
+      <div class="history-row ${a.isBest ? 'is-best' : ''}">
+        <span class="history-num">#${num}</span>
+        <div class="history-bar"><div class="history-bar-fill" style="width:${widthPct}%;"></div></div>
+        <span class="history-time">${a.time}ms</span>
+      </div>
+    `;
+  }).join('');
+}
+
+function resetSession() {
+  if (game.stimulusTimeout) {
+    clearTimeout(game.stimulusTimeout);
+    game.stimulusTimeout = null;
+  }
+  game.attempts = [];
+  game.bestTime = Infinity;
+  updateStats();
+  renderHistory();
+  setState(STATE.IDLE);
+}
+
+/* ============================================================
+   EVENT BINDINGS
+   ============================================================ */
+
+// Stage click — handles reaction during waiting/ready
+stageEl.addEventListener('click', (e) => {
+  // Don't double-trigger if clicking a button inside the stage
+  if (e.target.closest('button')) return;
+  if (game.state === STATE.WAITING || game.state === STATE.READY) {
+    handleReact();
+  }
+});
+
+// Initial primary button binding (on load)
+primaryBtnEl.addEventListener('click', (e) => {
+  e.stopPropagation();
+  startRound();
+});
+
+resetBtnEl.addEventListener('click', resetSession);
+
+// Keyboard support
+window.addEventListener('keydown', (e) => {
+  if (e.code === 'Space') {
+    e.preventDefault();
+    if (game.state === STATE.IDLE || game.state === STATE.RESULT || game.state === STATE.ERROR) {
+      startRound();
+    } else if (game.state === STATE.WAITING || game.state === STATE.READY) {
+      handleReact();
+    }
+  } else if (e.code === 'KeyR' && (e.metaKey || e.ctrlKey)) {
+    // Don't override browser refresh
+    return;
+  } else if (e.code === 'Escape') {
+    if (game.state !== STATE.IDLE) {
+      resetSession();
+    }
+  }
+});
+
+// Cleanup on page unload
+window.addEventListener('beforeunload', () => {
+  if (frameId) cancelAnimationFrame(frameId);
+  if (game.stimulusTimeout) clearTimeout(game.stimulusTimeout);
+  // Dispose Three.js resources
+  scene.traverse((obj) => {
+    if (obj.geometry) obj.geometry.dispose();
+    if (obj.material) {
+      if (Array.isArray(obj.material)) {
+        obj.material.forEach(m => m.dispose());
+      } else {
+        obj.material.dispose();
+      }
+    }
+  });
+  renderer.dispose();
+});
+
+// Pause animation when tab is hidden (saves battery and prevents timing drift)
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) {
+    if (frameId) {
+      cancelAnimationFrame(frameId);
+      frameId = null;
+    }
+    // If user tabs away during a waiting state, cancel the stimulus
+    if (game.state === STATE.WAITING && game.stimulusTimeout) {
+      clearTimeout(game.stimulusTimeout);
+      game.stimulusTimeout = null;
+      setState(STATE.IDLE);
+    }
+  } else {
+    if (!frameId) {
+      clock.start();
+      animate();
+    }
+  }
+});
+
+/* ============================================================
+   BOOTSTRAP
+   ============================================================ */
+animate();
+
+// Hide loader after a brief moment (gives renderer time for first frame)
+setTimeout(() => {
+  loaderEl.classList.add('is-hidden');
+}, 400);
+
+// Initialize state
+setState(STATE.IDLE);
+
+// Error handling for unsupported browsers
+try {
+  if (!window.WebGLRenderingContext) {
+    throw new Error('WebGL not supported');
+  }
+} catch (err) {
+  console.error('WebGL initialization error:', err);
+  loaderEl.innerHTML = '<div class="loader-text" style="color:var(--error);">WebGL is required to run this experience</div>';
+  loaderEl.classList.remove('is-hidden');
+}
+</script>
+
+</body>
+</html>
